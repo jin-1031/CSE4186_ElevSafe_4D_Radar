@@ -4,7 +4,23 @@
 
 2026년 2학기 서강대학교 캡스톤디자인에서 에코 팀 4명이 개발했다. [팀 저장소](https://github.com/Whfflekdy/ElevSafe)의 개인 포크로, 김진이 담당한 **레이더 수신, 백엔드 통합, ESP32 문 모형 제어, 평가 도구**를 중심으로 정리했다.
 
-[ElevSafe 기여 내역](https://github.com/Whfflekdy/ElevSafe/pulls?q=is%3Apr+author%3Ajin-1031+is%3Amerged) · [Radar Tools 기여 내역](https://github.com/jin-1031/sg-radar-tools/pulls?q=is%3Apr+author%3Ajin-1031+is%3Amerged) · [시연 실행 가이드](deploy/exhibit/RUNBOOK.md)
+[ElevSafe 기여 내역](https://github.com/Whfflekdy/ElevSafe/pulls?q=is%3Apr+author%3Ajin-1031+is%3Amerged) · [Radar Tools 기여 내역](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pulls?q=is%3Apr+author%3Ajin-1031+is%3Amerged) · [시연 실행 가이드](deploy/exhibit/RUNBOOK.md)
+
+## 사용 방법
+
+| 목적 | 시작 방법 |
+| --- | --- |
+| 센서 없이 관제 데이터 확인 | [빌드 및 실행](#빌드-및-실행) 후 아래 명령으로 예시 데이터를 전송한다. |
+| 녹화된 장면으로 승객 추적 시험 | [Radar Emulator](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools#센서-없이-재생하기)에서 PCR을 재생하고 [백엔드](backend/README.md)에 녹화 회차에 맞는 설정 파일을 지정한다. |
+| 문 제어와 관제 화면을 함께 확인 | [시연 가이드](deploy/exhibit/RUNBOOK.md)에 따라 가상 문 또는 ESP32 문 모형을 선택한다. |
+
+Windows에서 백엔드를 빌드한 뒤 저장소 루트에서 다음 명령을 실행하면 60초 동안 예시 데이터를 제공한다.
+
+```powershell
+.\build-integrated\backend\Release\elevsafe_backend.exe --ws-mock --ws-port 8080 --ws-duration 60
+```
+
+WebSocket 클라이언트로 `ws://127.0.0.1:8080/radar`에 연결해 메시지를 확인한다. 이 모드는 센서 수신, 낙상 판단과 모형 구동을 실행하지 않는다. [관제 화면](frontend/README.md)은 별도로 실행한다.
 
 ## 시스템 구성
 
@@ -49,13 +65,13 @@ B의 신호처리 결과를 C의 추적 모듈에 전달하고, 승객별 ID와 
 
 ### 녹화 데이터 활용과 자동 평가
 
-별도 저장소인 [Radar Tools](https://github.com/jin-1031/sg-radar-tools)에서 기존 Studio와 Emulator를 개선했다. 연결이 끊기면 녹화를 중단하고 기존 세션을 보존했다. 화면을 최소화한 상태에서도 녹화가 이어지도록 렌더링과 기록 경로를 분리했다.
+별도 저장소인 [Radar Tools](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools)에서 기존 Studio와 Emulator를 개선했다. 연결이 끊기면 녹화를 중단하고 기존 세션을 보존했다. 화면을 최소화한 상태에서도 녹화가 이어지도록 렌더링과 기록 경로를 분리했다.
 
 - **데이터 변환** — PCR에 기록된 프레임 간 시간차를 누적해 CSV로 변환하고 원본과 포인트별 값을 대조했다.
 - **데이터 증강** — 포인트 손실, 좌표 잡음, 시간 배율 등을 바꾼 PCR을 생성했다. 원본 해시와 난수 시드를 기록해 같은 조건을 재현할 수 있게 했다.
 - **자동 평가** — 실제 A/B/C 모듈의 판정과 장면별 정답을 비교해 정밀도, 재현율, F1, 감지 지연을 집계했다. 원본과 파생 데이터는 같은 평가 그룹에 두고, 실측 결과와 증강 결과를 구분했다.
 
-[녹화 안정화](https://github.com/jin-1031/sg-radar-tools/pull/4) · [PCR 증강](https://github.com/jin-1031/sg-radar-tools/pull/6) · [성능평가 #77](https://github.com/Whfflekdy/ElevSafe/pull/77)
+[녹화 안정화](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/4) · [PCR 증강](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/6) · [성능평가 #77](https://github.com/Whfflekdy/ElevSafe/pull/77)
 
 ## 주요 문제와 검증 결과
 
@@ -69,7 +85,7 @@ UART 패닉 로그에서 main 태스크의 스택 오버플로를 확인했다. 
 
 시나리오를 선택할 때마다 정상적인 TCP 종료가 장애 재시도 횟수에 누적됐다. Emulator가 명시적인 선택을 알리도록 변경하고 백엔드에서 해당 전환으로 발생한 첫 연결 종료만 장애 재시도 횟수에서 제외했다. 새 장면에서는 이전 승객 목록을 비우고, 문 모형의 초기 위치를 정렬한 뒤 재생을 승인하도록 했다.
 
-두 명이 탑승하는 장면에서는 안전 HOLD가 열림까지 막고, 자동 닫힘 이후에는 이전 열림 관측이 모형을 다시 여는 문제가 있었다. HOLD 중에는 유효한 열림 추종을 허용하고 닫힘 추종을 차단했다. 자동 닫힘 완료 후에는 닫힘이 연속 3회 관측된 뒤 새로운 열림을 받아들이도록 했다. [Emulator 변경 #9](https://github.com/jin-1031/sg-radar-tools/pull/9) · [통합 검증 #103](https://github.com/Whfflekdy/ElevSafe/pull/103)
+두 명이 탑승하는 장면에서는 안전 HOLD가 열림까지 막고, 자동 닫힘 이후에는 이전 열림 관측이 모형을 다시 여는 문제가 있었다. HOLD 중에는 유효한 열림 추종을 허용하고 닫힘 추종을 차단했다. 자동 닫힘 완료 후에는 닫힘이 연속 3회 관측된 뒤 새로운 열림을 받아들이도록 했다. [Emulator 변경 #9](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/9) · [통합 검증 #103](https://github.com/Whfflekdy/ElevSafe/pull/103)
 
 | 검증 대상 | 조건 | 결과 |
 | --- | --- | --- |
