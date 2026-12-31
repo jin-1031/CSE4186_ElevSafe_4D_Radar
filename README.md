@@ -34,7 +34,7 @@ WebSocket 클라이언트로 `ws://127.0.0.1:8080/radar`에 연결해 메시지�
 |---|---|---|
 | [백엔드](backend/) | A (김진) | TCP 수신과 패킷 파싱, 프레임 관리, 신호처리·추적 모듈 통합, WebSocket 통신 |
 | [문 모형](firmware/) 및 [시연 제어](deploy/exhibit/) | A (김진) | ESP32 펌웨어, 서보모터 및 버튼 제어, 자동·수동 명령 조정, 장면별 재생 동기화 |
-| [녹화 데이터 처리](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools) 및 [성능 평가](https://github.com/Whfflekdy/ElevSafe/pull/77) | A (김진) | PCR 녹화 및 재생 개선, CSV 변환, 데이터 증강, 낙상·부동 평가 자동화 |
+| [녹화 데이터 처리](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools) 및 [성능 평가](https://github.com/Whfflekdy/ElevSafe/pull/77) | A (김진) | PCR 녹화 및 재생, CSV 변환, 데이터 증강, 낙상·부동 평가 자동화 |
 | [`signal_processing/`](signal_processing/) | B (김수연) | 좌표 변환, ROI, 정적 배경 제거, DBSCAN 클러스터링 |
 | [`tracking/`](tracking/) | C (김현진) | 칼만 필터 추적, ID 관리, 상태 머신·낙상 판단 |
 | [`frontend/`](frontend/) | D (서채민) | React 관제 대시보드 |
@@ -53,7 +53,7 @@ TCP에서는 한 패킷이 여러 번에 나뉘어 수신되거나 여러 패킷
 
 신호처리 결과를 추적 모듈에 전달하고, 승객별 ID와 좌표, 위험 상태를 WebSocket으로 전송하였다. 일시적으로 검출되지 않은 승객은 추적 모듈의 예측 좌표와 미검출 상태를 함께 전송하였다.
 
-낙상 후 움직임이 없는 승객의 위치가 화면에서 흔들리는 현상이 발생하였다. 관제 화면에 전송하는 좌표만 보정하고, 추적과 안전 판단에는 원래 좌표를 사용하였다.
+낙상 후 움직임이 없는 승객은 관제 화면에 표시할 좌표만 보정한다. 추적과 안전 판단에는 원본 좌표를 사용한다.
 
 [모듈 통합 #35](https://github.com/Whfflekdy/ElevSafe/pull/35) · [원격 제어 #62](https://github.com/Whfflekdy/ElevSafe/pull/62) · [일시 미검출 처리 #76](https://github.com/Whfflekdy/ElevSafe/pull/76) · [표시 좌표 안정화 #84](https://github.com/Whfflekdy/ElevSafe/pull/84)
 
@@ -87,21 +87,13 @@ ElevSafe의 자동 평가 도구는 수신·신호처리·추적 모듈을 실�
 
 [녹화 안정화](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/4) · [PCR 증강](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/6) · [성능평가 #77](https://github.com/Whfflekdy/ElevSafe/pull/77)
 
-## 주요 문제와 조치 결과
+### 시나리오 전환과 문 제어
 
-### 출력 차단 명령 직후 ESP32 재부팅
+Emulator는 마지막으로 선택한 장면의 번호를 백엔드에 전달한다. 백엔드는 장면 전환으로 확인된 첫 TCP 연결 종료를 장애 재시도 횟수에서 제외한다. 새 장면을 준비할 때는 승객 목록을 비우고 모형 문을 촬영 시작 위치로 이동한 뒤 재생 승인을 기다린다.
 
-구동 준비 후 첫 `INHIBIT` 명령을 보내면 ESP32가 응답 도중 재부팅되었다. 이미 출력이 차단된 상태에서는 같은 명령에 정상적으로 응답하였다. 서보 전원을 분리하고 USB로 명령을 직접 전송해도 같은 현상이 발생하여 두 경우의 펌웨어 실행 경로를 비교하였다.
+측정 추종 모드에서는 `HOLD` 중에도 열림 상태가 연속 3회 감지되면 모형 문을 연다. 자동으로 닫은 뒤에는 닫힘 상태를 연속 3회 확인한 후에만 다음 열림을 반영한다.
 
-UART 패닉 로그에서 `main` 태스크의 스택 오버플로를 확인하였다. 최초 차단 시 `FAULT` 응답을 직렬화하는 경로를 ELF로 분석한 결과, 확인한 함수의 스택 프레임 합계만 3,968바이트로 할당량인 3,584바이트를 초과하였다.
-
-시연용 펌웨어의 스택을 6,144바이트로 늘린 뒤 USB 단독 시험 6회에서 모두 재부팅 없이 차단 응답을 받았다. 시험 중 최소 잔여 스택은 2,496바이트였다. [수정 및 검증 #101](https://github.com/Whfflekdy/ElevSafe/pull/101)
-
-### 시나리오 전환과 문 제어 충돌
-
-시나리오를 바꿀 때 발생하는 정상적인 TCP 연결 종료가 장애 재시도 횟수에 누적되어 백엔드가 종료되었다. Emulator가 마지막 장면 선택 번호를 전달하도록 수정하고, 백엔드는 해당 전환에 따른 첫 연결 종료만 재시도 횟수에서 제외하도록 하였다. 새 장면을 준비할 때는 이전 승객 목록을 지우고 모형 문을 촬영 시작 위치로 이동한 후 재생을 승인하도록 하였다.
-
-두 명이 탑승하는 장면에서는 `HOLD`가 문 열림까지 차단하였다. 반대로 자동 닫힘 직후에는 녹화 영상의 문이 여전히 열려 있어 모형 문이 다시 열렸다. 두 경우를 구분하여 `HOLD` 중에는 열림 추정을 연속 3회 확인하면 문을 열고, 자동 닫힘 후에는 닫힘을 연속 3회 확인한 뒤에만 새로운 열림 추정을 반영하도록 수정하였다. [Emulator 변경 #9](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/9) · [통합 검증 #103](https://github.com/Whfflekdy/ElevSafe/pull/103)
+[장면 선택 번호 전달 #9](https://github.com/jin-1031/CSE4186_ElevSafe_Radar_Tools/pull/9) · [통합 검증 #103](https://github.com/Whfflekdy/ElevSafe/pull/103)
 
 ## 기능별 검증 결과
 
@@ -109,9 +101,10 @@ UART 패닉 로그에서 `main` 태스크의 스택 오버플로를 확인하였
 | --- | --- | --- |
 | 패킷 파서 | 실측 159프레임, 워밍업 5프레임 제외 | 평균 0.019ms, p95 0.051ms, 최대 0.072ms |
 | PCR → CSV | 426프레임의 원본과 변환값 비교 | 397,558개 포인트 일치 |
-| 승객 표시 끊김 | 동일 PCR의 WebSocket 출력 비교 | S3-7은 27회 → 16회, S4-4는 4회 → 1회 |
+| 승객 표시 끊김 | PCR 재생 중 WebSocket 출력 확인 | S3-7에서 16회, S4-4에서 1회 |
 | 시연 통합 | 실제 PCR 4개와 가상 문 모형 | 네 장면 모두 첫 프레임부터 연속 재생 |
 | 장치 통신 | 승인 만료, 응답 유실 등을 포함한 Serial 모의 시험 | 6/6 통과 |
+| [ESP32 출력 차단 #101](https://github.com/Whfflekdy/ElevSafe/pull/101) | USB 단독 연결, `main` 태스크 스택 6,144바이트 | 6회 모두 재부팅 없이 `INHIBIT` 응답 수신, 최소 잔여 스택 2,496바이트 |
 
 파서 처리 시간은 패킷 해석 구간에서 측정한 값으로, 네트워크 전송과 후속 모듈의 처리 시간은 포함하지 않는다.
 
